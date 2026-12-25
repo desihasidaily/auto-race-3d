@@ -44,6 +44,19 @@
   .tbtn.small{font-size:13px;letter-spacing:.5px}
   #cornerBtns{position:fixed;top:86px;right:16px;z-index:16;display:flex;gap:8px}
   .cbtn{pointer-events:auto;cursor:pointer;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:rgba(10,20,35,.55);color:#fff;font-size:19px;display:flex;align-items:center;justify-content:center}
+  #levelBarWrap{height:6px;margin-top:5px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden}
+  #levelBar{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#7CFC9A,#ffd94d,#ff8a5c);transition:width .2s}
+  #levelNext{font-size:10px;opacity:.9;margin-top:3px;white-space:nowrap}
+  .lb{background:rgba(10,20,35,.62);border:1px solid rgba(255,255,255,.3);border-radius:16px;padding:12px 16px;margin-top:14px;width:min(360px,92vw);backdrop-filter:blur(4px)}
+  .lb h2{font-size:18px;letter-spacing:1px;color:#ffcf3d}
+  .lb .note{font-size:11px;opacity:.85;margin:4px 0 8px}
+  .lb ol{list-style:none;text-align:left;font-size:15px}
+  .lb li{display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-radius:8px}
+  .lb li.me{background:rgba(255,183,3,.35);font-weight:800}
+  .lb .empty{opacity:.85;font-size:14px;padding:6px}
+  #nameInput{pointer-events:auto;margin-top:12px;padding:12px 18px;border-radius:999px;border:2px solid rgba(255,255,255,.5);background:rgba(10,20,35,.6);color:#fff;font-size:17px;font-weight:700;text-align:center;width:min(320px,90vw);outline:none}
+  #nameInput::placeholder{color:rgba(255,255,255,.65)}
+  .overlay{overflow-y:auto}
   @media (min-width:900px){#touch{display:none}#speedo{bottom:24px}#hearts{bottom:24px}}
 </style>
 </head>
@@ -52,7 +65,7 @@
 
 <div class="hud" id="topbar">
   <div class="pill"><div class="label">Score</div><div class="value" id="scoreVal">0</div></div>
-  <div class="pill"><div class="label">Level</div><div class="value" id="levelVal">1</div></div>
+  <div class="pill"><div class="label">Level ∞</div><div class="value" id="levelVal">1</div><div id="levelBarWrap"><div id="levelBar"></div></div><div id="levelNext">Next level: 550 m</div></div>
   <div class="pill" id="coinPill"><div class="label">🪙 Coins</div><div class="value" id="coinVal">0</div></div>
 </div>
 <div class="hud pill" id="timePill" title="Day and night cycle"><div id="timeVal">🌅 Subah</div><div id="timeBarWrap"><div id="timeBar"></div></div></div>
@@ -78,8 +91,10 @@
 
 <div class="overlay" id="startScreen">
   <h1>🛺 AUTO RICKSHAW<br><span class="yellow">CITY RACE 3D</span></h1>
-  <p>Drive your auto through the busy city street! Dodge cars, trucks and other autos, collect gold coins, pick up waving passengers for bonus, and don't crash. Every level gets faster!</p>
+  <p>Drive your auto through the busy city street! Dodge cars, trucks and other autos, collect gold coins, pick up waving passengers for bonus, and don't crash. Levels are endless — every 550 m a new level, faster with more traffic!</p>
+  <input id="nameInput" maxlength="16" placeholder="✏️ Your name (for leaderboard)" autocomplete="off">
   <button class="btn" id="startBtn">▶ START RACE</button>
+  <div class="lb"><h2>🏆 LEADERBOARD — TOP 10</h2><div class="note" id="lbNoteStart">Loading scores…</div><ol id="lbListStart"></ol></div>
   <div class="keys">⌨️ Arrow Keys / WASD to drive &nbsp;•&nbsp; SHIFT = Boost &nbsp;•&nbsp; SPACE = Brake<br>📱 On mobile use the on-screen buttons<br><span id="bestStart"></span></div>
 </div>
 
@@ -92,6 +107,7 @@
 <div class="overlay hidden" id="overScreen">
   <h1>💥 CRASHED!</h1>
   <p id="finalStats"></p>
+  <div class="lb"><h2>🏆 LEADERBOARD — TOP 10</h2><div class="note" id="lbNoteOver">Saving your score…</div><ol id="lbListOver"></ol></div>
   <button class="btn" id="againBtn">↻ PLAY AGAIN</button>
 </div>
 
@@ -1333,6 +1349,9 @@ function updateHUD(){
   $('scoreVal').textContent=Math.floor(score);
   $('coinVal').textContent=coinCount;
   $('levelVal').textContent=level;
+  var lvlProg=(distance%550)/550;
+  $('levelBar').style.width=Math.round(lvlProg*100)+'%';
+  $('levelNext').textContent='Next level '+(level+1)+': '+Math.max(0,Math.ceil(550-(distance%550)))+' m';
   $('speedVal').textContent=Math.round(speed*3.1);
   $('hearts').textContent='❤️'.repeat(Math.max(hearts,0))+'🖤'.repeat(Math.max(3-hearts,0));
 }
@@ -1344,7 +1363,72 @@ function clearEntities(){
   passengerState='none'; hasPassenger=false; passengerTimer=7;
   if(player.userData.rider) player.userData.rider.visible=false;
 }
+/* ============ leaderboard (online Supabase + local fallback) ============ */
+var LB_URL='https://oygkaaamjfwcakblhxbk.supabase.co/rest/v1/auto_race_scores';
+var LB_KEY='sb_publishable_VR8t70OLxSGkKpc-wbgZTQ_9pGB0H7G';
+var playerName='Player';
+try{ playerName=localStorage.getItem('autoRace3dName')||'Player'; }catch(e){}
+if(playerName!=='Player') $('nameInput').value=playerName;
+var myEntryId=null;
+function localScores(){
+  try{ return JSON.parse(localStorage.getItem('autoRace3dScores')||'[]'); }catch(e){ return []; }
+}
+function saveLocalScore(entry){
+  var arr=localScores(); arr.push(entry);
+  arr.sort(function(a,b){return b.score-a.score;});
+  arr=arr.slice(0,20);
+  try{ localStorage.setItem('autoRace3dScores',JSON.stringify(arr)); }catch(e){}
+  return arr;
+}
+function escHtml(t){ return String(t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function renderLB(listEl,noteEl,rows,note){
+  noteEl.textContent=note;
+  if(!rows.length){ listEl.innerHTML='<div class="empty">No scores yet — be the first! 🛺</div>'; return; }
+  listEl.innerHTML=rows.slice(0,10).map(function(r,i){
+    var me=(myEntryId&&r.id===myEntryId)||(r.name===playerName&&r._mine);
+    var medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1)+'.';
+    return '<li class="'+(me?'me':'')+'"><span>'+medal+' '+escHtml(r.name)+(me?' (You)':'')+'</span><b>'+r.score+'</b></li>';
+  }).join('');
+}
+function loadLeaderboard(){
+  var done=false;
+  var showLocal=function(msg){
+    if(done) return; done=true;
+    var rows=localScores();
+    renderLB($('lbListStart'),$('lbNoteStart'),rows,msg);
+    renderLB($('lbListOver'),$('lbNoteOver'),rows,msg);
+  };
+  try{
+    fetch(LB_URL+'?select=id,name,score,level,distance&order=score.desc&limit=10',
+      {headers:{'apikey':LB_KEY,'Authorization':'Bearer '+LB_KEY}})
+    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function(rows){
+      if(done) return; done=true;
+      renderLB($('lbListStart'),$('lbNoteStart'),rows,'🌐 Online leaderboard — sab players ke scores');
+      renderLB($('lbListOver'),$('lbNoteOver'),rows,'🌐 Online leaderboard — sab players ke scores');
+    })
+    .catch(function(){ showLocal('📱 Is device ke top scores (online leaderboard abhi connect nahi hua)'); });
+  }catch(e){ showLocal('📱 Is device ke top scores (online leaderboard abhi connect nahi hua)'); }
+  setTimeout(function(){ showLocal('📱 Is device ke top scores (online leaderboard abhi connect nahi hua)'); },6000);
+}
+function submitScore(finalScore){
+  myEntryId='me-'+Date.now();
+  var entry={id:myEntryId,name:playerName,score:finalScore,level:level,distance:Math.floor(distance),_mine:true};
+  saveLocalScore(entry);
+  try{
+    fetch(LB_URL,{method:'POST',
+      headers:{'apikey':LB_KEY,'Authorization':'Bearer '+LB_KEY,'Content-Type':'application/json','Prefer':'return=representation'},
+      body:JSON.stringify({name:playerName,score:finalScore,level:level,distance:Math.floor(distance)})})
+    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function(rows){ if(rows&&rows[0]&&rows[0].id) myEntryId=rows[0].id; loadLeaderboard(); })
+    .catch(function(){ loadLeaderboard(); });
+  }catch(e){ loadLeaderboard(); }
+}
+loadLeaderboard();
 function startGame(){
+  var nm=($('nameInput').value||'').trim().slice(0,16);
+  playerName=nm||'Player';
+  try{ localStorage.setItem('autoRace3dName',playerName); }catch(e){}
   initAudio();
   clearEntities();
   score=0; coinCount=0; distance=0; level=1; hearts=3;
@@ -1375,6 +1459,7 @@ function gameOver(){
     (isBest?'🏆 <b>New Best Score!</b>':'🏆 Best Score: <b>'+best+'</b>');
   $('overScreen').classList.remove('hidden');
   updateBestLabel();
+  submitScore(finalScore);
 }
 function pauseGame(){
   if(state!=='playing') return;
@@ -1391,6 +1476,7 @@ function resumeGame(){
 
 /* ============ input ============ */
 addEventListener('keydown',function(e){
+  if(e.target&&e.target.id==='nameInput'){ if(e.code==='Enter') startGame(); return; }
   keys[e.code]=true;
   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].indexOf(e.code)>=0) e.preventDefault();
   if(e.code==='KeyP'||e.code==='Escape'){ state==='playing'?pauseGame():resumeGame(); }
