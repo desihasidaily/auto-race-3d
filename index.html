@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Auto Rickshaw City Race 3D</title>
 <meta name="description" content="Drive an auto rickshaw through a busy Indian city street. Dodge traffic, collect coins, beat your best score!">
 <style>
@@ -58,6 +61,15 @@
   #nameInput::placeholder{color:rgba(255,255,255,.65)}
   .overlay{overflow-y:auto}
   @media (min-width:900px){#touch{display:none}#speedo{bottom:24px}#hearts{bottom:24px}}
+
+/* ===== Fullscreen (iPhone/iPad/Android/PC/TV) ===== */
+.fsBtn{cursor:pointer}
+body.pseudo-fs{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden}
+html.pseudo-fs{overflow:hidden}
+#fsHint{position:fixed;z-index:60;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(92vw,560px);background:rgba(8,16,28,.88);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:10px 16px;font-size:14px;font-weight:700;text-align:center;line-height:1.5;opacity:0;pointer-events:none;transition:opacity .25s}
+#fsHint.show{opacity:1}
+
+  .cbtn.fsBtn{width:auto;padding:0 13px;font-size:14px;font-weight:800;font-family:inherit}
 </style>
 </head>
 <body>
@@ -76,6 +88,7 @@
 <div id="cornerBtns">
   <div class="cbtn" id="muteBtn" title="Sound on/off">🔊</div>
   <div class="cbtn" id="pauseBtn" title="Pause">⏸️</div>
+  <button class="cbtn fsBtn fsHud" type="button" title="Fullscreen">⛶ Fullscreen</button>
 </div>
 
 <div id="touch">
@@ -94,6 +107,7 @@
   <p>Drive your auto through the busy city street! Dodge cars, trucks and other autos, collect gold coins, pick up waving passengers for bonus, and don't crash. Levels are endless — every 550 m a new level, faster with more traffic!</p>
   <input id="nameInput" maxlength="16" placeholder="✏️ Your name (for leaderboard)" autocomplete="off">
   <button class="btn" id="startBtn">▶ START RACE</button>
+  <button class="btn secondary fsBtn" type="button">⛶ Fullscreen</button>
   <div class="lb"><h2>🏆 LEADERBOARD — TOP 10</h2><div class="note" id="lbNoteStart">Loading scores…</div><ol id="lbListStart"></ol></div>
   <div class="keys">⌨️ Arrow Keys / WASD to drive &nbsp;•&nbsp; SHIFT = Boost &nbsp;•&nbsp; SPACE = Brake<br>📱 On mobile use the on-screen buttons<br><span id="bestStart"></span></div>
 </div>
@@ -1884,6 +1898,104 @@ function animate(){
 player.position.set(0,0,0);
 updateHUD();
 animate();
+})();
+</script>
+
+<script>
+/* ===== Fullscreen: standard + webkit (iPad) + iPhone pseudo-fullscreen fallback ===== */
+(function(){
+'use strict';
+var hint=document.createElement('div');hint.id='fsHint';document.body.appendChild(hint);
+var hintTimer=null;
+function showHint(msg,ms){hint.textContent=msg;hint.classList.add('show');clearTimeout(hintTimer);hintTimer=setTimeout(function(){hint.classList.remove('show')},ms||4200)}
+function nativeEl(){return document.fullscreenElement||document.webkitFullscreenElement||null}
+function isPseudo(){return document.body.classList.contains('pseudo-fs')}
+function isFs(){return !!nativeEl()||isPseudo()}
+function isIPhone(){return /iPhone|iPod/.test(navigator.userAgent)}
+function isTouch(){return navigator.maxTouchPoints>0||'ontouchstart' in window}
+function updateBtns(){
+  var on=isFs();
+  document.querySelectorAll('.fsBtn').forEach(function(b){
+    if(b.classList.contains('fsHud')){b.textContent=on?'✕ Exit':'⛶ Fullscreen';}
+    else{b.textContent=on?'✕ Exit Fullscreen':'⛶ Fullscreen';}
+    b.setAttribute('aria-label',on?'Exit fullscreen':'Enter fullscreen');
+  });
+}
+function pokeResize(){[60,300,700].forEach(function(ms){setTimeout(function(){window.dispatchEvent(new Event('resize'))},ms)})}
+function lockLandscape(){
+  try{
+    if(screen.orientation&&screen.orientation.lock){
+      var p=screen.orientation.lock('landscape');
+      if(p&&p.catch)p.catch(function(){});
+    }
+  }catch(e){}
+}
+function landscapeHint(){
+  if(isTouch()&&window.innerHeight>window.innerWidth){
+    showHint('📱 Phone ko landscape (side) me ghumao — game bada aur best dikhega!',4200);
+    return true;
+  }
+  return false;
+}
+function enterPseudo(){
+  document.body.classList.add('pseudo-fs');
+  document.documentElement.classList.add('pseudo-fs');
+  /* try to hide Safari address bar */
+  setTimeout(function(){window.scrollTo(0,1)},60);
+  updateBtns();pokeResize();
+  if(isIPhone()){
+    showHint('⛶ Fullscreen mode on! iPhone Safari true fullscreen nahi deta — address bar poori tarah chhupane ke liye Share ⬆️ → "Add to Home Screen", phir waha se game kholo.',6500);
+  }else if(!landscapeHint()){
+    showHint('⛶ Fullscreen on — bahar nikalne ke liye ✕ Exit dabao.',3000);
+  }
+}
+function exitPseudo(){
+  document.body.classList.remove('pseudo-fs');
+  document.documentElement.classList.remove('pseudo-fs');
+  updateBtns();pokeResize();
+}
+function enterFs(){
+  var el=document.documentElement;
+  var req=el.requestFullscreen||el.webkitRequestFullscreen||el.mozRequestFullScreen||el.msRequestFullscreen;
+  if(!req){enterPseudo();return} /* iPhone Safari: no element fullscreen */
+  try{
+    var p;
+    try{p=req.call(el,{navigationUI:'hide'})}catch(e){p=req.call(el)}
+    if(p&&p.then){
+      p.then(function(){lockLandscape();updateBtns();pokeResize();landscapeHint()})
+       .catch(function(){enterPseudo()});
+    }else{
+      /* webkit (iPad Safari) returns undefined */
+      setTimeout(function(){
+        if(nativeEl()){lockLandscape();updateBtns();pokeResize();landscapeHint()}
+        else{enterPseudo()}
+      },350);
+    }
+  }catch(e){enterPseudo()}
+}
+function exitFs(){
+  if(isPseudo()){exitPseudo();return}
+  var ex=document.exitFullscreen||document.webkitExitFullscreen||document.mozCancelFullScreen||document.msExitFullscreen;
+  if(ex){try{var p=ex.call(document);if(p&&p.catch)p.catch(function(){})}catch(e){}}
+  try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
+  setTimeout(function(){updateBtns();pokeResize()},120);
+}
+function toggleFs(){isFs()?exitFs():enterFs()}
+document.querySelectorAll('.fsBtn').forEach(function(b){
+  b.addEventListener('click',function(e){e.preventDefault();toggleFs()});
+});
+['fullscreenchange','webkitfullscreenchange','mozfullscreenchange','MSFullscreenChange'].forEach(function(ev){
+  document.addEventListener(ev,function(){updateBtns();pokeResize();if(nativeEl())landscapeHint()});
+});
+window.addEventListener('orientationchange',function(){pokeResize()});
+document.addEventListener('keydown',function(e){
+  if((e.key==='f'||e.key==='F')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName||'')))toggleFs();
+});
+/* scroll lock while pseudo-fullscreen (game area only; overlay cards can still scroll) */
+document.addEventListener('touchmove',function(e){
+  if(isPseudo()&&!(e.target&&e.target.closest&&e.target.closest('.overlay,.card')))e.preventDefault();
+},{passive:false});
+updateBtns();
 })();
 </script>
 </body>
